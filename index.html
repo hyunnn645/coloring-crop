@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>미캔 스톡 단색 평탄화 & 6분할 크롭기</title>
+  <title>미캔 스톡 단색화 & 6분할 스마트 크롭기</title>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
   <style>
     * {
@@ -48,31 +48,19 @@
       padding: 32px 16px;
       text-align: center;
       cursor: pointer;
-      transition: all 0.2s ease;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     .upload-box:active {
       background: #dcfce7;
-      transform: scale(0.99);
     }
-    .upload-icon {
-      font-size: 32px;
-    }
-    .upload-text {
-      font-size: 15px;
-      font-weight: 700;
-      color: #028a3d;
-    }
-    .upload-sub {
-      font-size: 12px;
-      color: #70ad88;
-    }
-    input[type="file"] {
-      display: none;
-    }
+    .upload-icon { font-size: 32px; }
+    .upload-text { font-size: 15px; font-weight: 700; color: #028a3d; }
+    .upload-sub { font-size: 12px; color: #70ad88; }
+    input[type="file"] { display: none; }
+
     .controls {
       margin-top: 20px;
       padding: 16px;
@@ -114,18 +102,11 @@
       font-weight: 700;
       cursor: pointer;
       text-align: center;
-      transition: background 0.2s;
     }
-    .btn:active {
-      background: #028a3d;
-    }
-    .btn-zip {
-      background: #1e293b;
-      display: none;
-    }
-    .btn-zip:active {
-      background: #0f172a;
-    }
+    .btn:active { background: #028a3d; }
+    .btn-zip { background: #1e293b; display: none; }
+    .btn-zip:active { background: #0f172a; }
+
     .result-section {
       margin-top: 28px;
       display: none;
@@ -133,8 +114,13 @@
     .result-title {
       font-size: 16px;
       font-weight: 800;
-      margin-bottom: 14px;
+      margin-bottom: 6px;
       color: #111;
+    }
+    .result-guide {
+      font-size: 12px;
+      color: #666;
+      margin-bottom: 14px;
     }
     .grid {
       display: grid;
@@ -175,18 +161,15 @@
       color: #03C75A;
       text-decoration: none;
       text-align: center;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
     }
-    .card-btn:active {
-      background: #f8fafc;
-    }
+    .card-btn:active { background: #f8fafc; }
   </style>
 </head>
 <body>
 
 <div class="container">
-  <h1>🎨 미캔 스톡 단색화 & 6분할 크롭기</h1>
-  <p class="desc">표면의 미세한 색상 노이즈를 매끄러운 단색으로 균일화하고, 6개 투명 PNG로 분할합니다.</p>
+  <h1>🎨 미캔 스톡 단색화 & 스마트 6분할 크롭기</h1>
+  <p class="desc">오브젝트 투명 영역을 자동 감지해 겹침 없이 깔끔하게 독립 크롭하고, 색상 노이즈를 평탄화합니다.</p>
 
   <div class="upload-box" id="dropArea">
     <div class="upload-icon">📷</div>
@@ -202,13 +185,14 @@
     </div>
     <input type="range" id="levelRange" min="1" max="8" value="4">
     <div class="btn-group">
-      <button class="btn" id="runBtn">⚡ 단색화 및 6분할 실행</button>
+      <button class="btn" id="runBtn">⚡ 스마트 크롭 & 단색화 실행</button>
       <button class="btn btn-zip" id="zipBtn">📦 ZIP 파일로 전체 저장</button>
     </div>
   </div>
 
   <div class="result-section" id="resultSection">
-    <div class="result-title">✨ 완성된 투명 PNG 에셋 (6종)</div>
+    <div class="result-title">✨ 분할 완료 (투명 PNG 6종)</div>
+    <div class="result-guide">💡 모바일에서는 이미지를 길게 누르면 바로 앨범에 저장할 수도 있습니다.</div>
     <div class="grid" id="resultGrid"></div>
   </div>
 </div>
@@ -229,12 +213,9 @@
 
   dropArea.addEventListener('click', () => fileInput.click());
 
-  ['dragenter', 'dragover'].forEach(name => {
-    dropArea.addEventListener(name, (e) => { e.preventDefault(); dropArea.style.background = '#dcfce7'; });
-  });
-  ['dragleave', 'drop'].forEach(name => {
-    dropArea.addEventListener(name, (e) => { e.preventDefault(); dropArea.style.background = '#f0fdf4'; });
-  });
+  ['dragenter', 'dragover'].forEach(n => dropArea.addEventListener(n, (e) => { e.preventDefault(); dropArea.style.background = '#dcfce7'; }));
+  ['dragleave', 'drop'].forEach(n => dropArea.addEventListener(n, (e) => { e.preventDefault(); dropArea.style.background = '#f0fdf4'; }));
+
   dropArea.addEventListener('drop', (e) => {
     if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
   });
@@ -260,18 +241,57 @@
     reader.readAsDataURL(file);
   }
 
+  // 1. 단색 평탄화 (노이즈 및 미세 얼룩 제거)
   function applyFlatSolidColor(ctx, w, h, level) {
     const imgData = ctx.getImageData(0, 0, w, h);
     const d = imgData.data;
-    const q = Math.max(8, level * 8);
+    const q = Math.max(8, level * 10);
 
     for (let i = 0; i < d.length; i += 4) {
-      if (d[i + 3] === 0) continue;
+      if (d[i + 3] < 15) {
+        d[i + 3] = 0; // 잔여 반투명 노이즈 완전 투명화
+        continue;
+      }
       d[i]     = Math.round(d[i] / q) * q;
       d[i + 1] = Math.round(d[i + 1] / q) * q;
       d[i + 2] = Math.round(d[i + 2] / q) * q;
+      d[i + 3] = 255; // 오브젝트 내부는 완전 불투명 처리
     }
     ctx.putImageData(imgData, 0, 0);
+  }
+
+  // 2. 스마트 바운딩 박스 검출 (각 구역에서 실제 픽셀 경계만 타이트하게 찾아서 침범 방지)
+  function findBoundingBoxInCell(ctx, startX, startY, cellW, cellH, padding = 16) {
+    const imgData = ctx.getImageData(startX, startY, cellW, cellH);
+    const d = imgData.data;
+    let minX = cellW, minY = cellH, maxX = -1, maxY = -1;
+
+    for (let y = 0; y < cellH; y++) {
+      for (let x = 0; x < cellW; x++) {
+        const a = d[(y * cellW + x) * 4 + 3];
+        if (a > 20) { // 투명이 아닌 실제 픽셀만 감지
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    if (maxX === -1) return null; // 빈 영역
+
+    // 셀 내부 여백 적용 및 셀 경계 제한 (옆 오브젝트 침범 방지)
+    const tightX = Math.max(0, minX - padding);
+    const tightY = Math.max(0, minY - padding);
+    const tightW = Math.min(cellW - tightX, (maxX - minX) + padding * 2);
+    const tightH = Math.min(cellH - tightY, (maxY - minY) + padding * 2);
+
+    return {
+      srcX: startX + tightX,
+      srcY: startY + tightY,
+      width: tightW,
+      height: tightH
+    };
   }
 
   runBtn.addEventListener('click', () => {
@@ -291,17 +311,39 @@
 
     const cols = 3;
     const rows = 2;
-    const cw = Math.floor(cvs.width / cols);
-    const ch = Math.floor(cvs.height / rows);
+    const baseCellW = Math.floor(cvs.width / cols);
+    const baseCellH = Math.floor(cvs.height / rows);
 
+    let idx = 1;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
+        const startX = c * baseCellW;
+        const startY = r * baseCellH;
+
+        // 셀 내 독립 오브젝트 경계 정밀 검출
+        const box = findBoundingBoxInCell(ctx, startX, startY, baseCellW, baseCellH);
+
         const itemCvs = document.createElement('canvas');
-        itemCvs.width = cw;
-        itemCvs.height = ch;
         const itemCtx = itemCvs.getContext('2d');
 
-        itemCtx.drawImage(cvs, c * cw, r * ch, cw, ch, 0, 0, cw, ch);
+        if (box) {
+          itemCvs.width = box.width;
+          itemCvs.height = box.height;
+          itemCtx.drawImage(
+            cvs,
+            box.srcX, box.srcY, box.width, box.height,
+            0, 0, box.width, box.height
+          );
+        } else {
+          itemCvs.width = baseCellW;
+          itemCvs.height = baseCellH;
+          itemCtx.drawImage(
+            cvs,
+            startX, startY, baseCellW, baseCellH,
+            0, 0, baseCellW, baseCellH
+          );
+        }
+
         canvasList.push(itemCvs);
 
         const card = document.createElement('div');
@@ -312,13 +354,14 @@
 
         const link = document.createElement('a');
         link.href = url;
-        link.download = `stock_${r + 1}_${c + 1}.png`;
+        link.download = `stock_${idx}.png`;
         link.className = 'card-btn';
         link.innerText = `저장하기 (${r + 1}-${c + 1})`;
 
         card.appendChild(img);
         card.appendChild(link);
         resultGrid.appendChild(card);
+        idx++;
       }
     }
 
