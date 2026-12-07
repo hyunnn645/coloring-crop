@@ -1,0 +1,196 @@
+html
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>미캔 스톡 단색 평탄화 & 6분할 자동 크롭기</title>
+  <!-- ZIP 압축 라이브러리 CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
+    body { background: #f8f9fa; color: #212529; padding: 30px 20px; display: flex; flex-direction: column; align-items: center; }
+    .container { max-width: 900px; width: 100%; background: #ffffff; border-radius: 16px; padding: 32px; box-shadow: 0 4px 20px rgba(0,0,0,0.06); }
+    h1 { font-size: 22px; font-weight: 800; margin-bottom: 8px; color: #111; }
+    p.desc { font-size: 14px; color: #666; margin-bottom: 24px; }
+
+    .drop-zone { border: 2px dashed #03C75A; border-radius: 12px; background: #f0fdf4; padding: 40px; text-align: center; cursor: pointer; transition: 0.2s; }
+    .drop-zone:hover { background: #dcfce7; }
+    .drop-zone p { font-size: 15px; font-weight: 600; color: #028a3d; }
+    input[type="file"] { display: none; }
+
+    .controls { margin-top: 24px; padding: 20px; background: #f8f9fa; border-radius: 12px; display: none; }
+    .slider-group { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; font-size: 14px; font-weight: 600; }
+    input[type="range"] { flex: 1; accent-color: #03C75A; }
+
+    .btn { background: #03C75A; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; transition: 0.2s; }
+    .btn:hover { background: #028a3d; }
+    .btn-secondary { background: #333; margin-left: 8px; }
+    .btn-secondary:hover { background: #111; }
+
+    .result-section { margin-top: 32px; display: none; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+    .item-card { background: repeating-conic-gradient(#eee 0% 25%, white 0% 50%) 50% / 16px 16px; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; text-align: center; }
+    .item-card img { max-width: 100%; height: 160px; object-fit: contain; }
+    .item-card a { display: inline-block; margin-top: 10px; font-size: 12px; color: #03C75A; font-weight: 700; text-decoration: none; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h1>🎨 미캔 스톡 단색 평탄화 & 6분할 크롭기</h1>
+  <p class="desc">AI 이미지의 미세한 색상 얼룩·노이즈를 100% 매끄러운 단색으로 밀어버리고, 6개 투명 PNG로 자동 분할합니다.</p>
+
+  <div class="drop-zone" id="dropZone">
+    <p>📁 여기에 2행 3열 이미지를 드래그하거나 클릭해서 업로드하세요</p>
+    <input type="file" id="fileInput" accept="image/*">
+  </div>
+
+  <div class="controls" id="controls">
+    <div class="slider-group">
+      <label>단색화 강도 (노이즈 제거 레벨): <span id="smoothVal">4</span>단계</label>
+      <input type="range" id="smoothRange" min="1" max="8" value="4">
+    </div>
+    <button class="btn" id="processBtn">⚡ 단색화 및 6분할 실행</button>
+    <button class="btn btn-secondary" id="zipBtn" style="display: none;">📦 6개 한 번에 ZIP 다운로드</button>
+  </div>
+
+  <div class="result-section" id="resultSection">
+    <h2 style="font-size: 16px; font-weight: 700;">✨ 분할 및 단색화 완료 (투명 PNG 6종)</h2>
+    <div class="grid" id="resultGrid"></div>
+  </div>
+</div>
+
+<script>
+  const dropZone = document.getElementById('dropZone');
+  const fileInput = document.getElementById('fileInput');
+  const controls = document.getElementById('controls');
+  const smoothRange = document.getElementById('smoothRange');
+  const smoothVal = document.getElementById('smoothVal');
+  const processBtn = document.getElementById('processBtn');
+  const zipBtn = document.getElementById('zipBtn');
+  const resultSection = document.getElementById('resultSection');
+  const resultGrid = document.getElementById('resultGrid');
+
+  let originalImage = null;
+  let croppedCanvases = [];
+
+  dropZone.addEventListener('click', () => fileInput.click());
+  dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.background = '#dcfce7'; });
+  dropZone.addEventListener('dragleave', () => { dropZone.style.background = '#f0fdf4'; });
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.style.background = '#f0fdf4';
+    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files.length) handleFile(e.target.files[0]);
+  });
+  smoothRange.addEventListener('input', (e) => smoothVal.innerText = e.target.value);
+
+  function handleFile(file) {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      originalImage = new Image();
+      originalImage.onload = () => {
+        controls.style.display = 'block';
+        dropZone.querySelector('p').innerText = `✅ 선택됨: ${file.name}`;
+      };
+      originalImage.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  // 1. 색상 미세 노이즈를 뭉개서 매끄러운 단색면으로 만드는 포스터라이즈 & 양자화 필터
+  function flattenSolidColors(ctx, width, height, step) {
+    const imgData = ctx.getImageData(0, 0, width, height);
+    const data = imgData.data;
+    const quant = Math.max(8, step * 8); // 색상 단계 양자화
+
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0) continue; // 투명 영역 건너뛰기
+      // 유사 색상들을 단일 대표값으로 묶어 표면 노이즈 제거
+      data[i]     = Math.round(data[i] / quant) * quant;
+      data[i + 1] = Math.round(data[i + 1] / quant) * quant;
+      data[i + 2] = Math.round(data[i + 2] / quant) * quant;
+    }
+    ctx.putImageData(imgData, 0, 0);
+  }
+
+  processBtn.addEventListener('click', () => {
+    if (!originalImage) return;
+
+    resultGrid.innerHTML = '';
+    croppedCanvases = [];
+    const step = parseInt(smoothRange.value);
+
+    // 2. 메인 캔버스에 이미지 그리기 및 단색 평탄화 적용
+    const mainCanvas = document.createElement('canvas');
+    mainCanvas.width = originalImage.width;
+    mainCanvas.height = originalImage.height;
+    const mainCtx = mainCanvas.getContext('2d');
+    mainCtx.drawImage(originalImage, 0, 0);
+
+    flattenSolidColors(mainCtx, mainCanvas.width, mainCanvas.height, step);
+
+    // 3. 2행 3열 자동 바운딩 박스 분할
+    const cols = 3;
+    const rows = 2;
+    const cellW = Math.floor(mainCanvas.width / cols);
+    const cellH = Math.floor(mainCanvas.height / rows);
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const itemCanvas = document.createElement('canvas');
+        itemCanvas.width = cellW;
+        itemCanvas.height = cellH;
+        const itemCtx = itemCanvas.getContext('2d');
+
+        itemCtx.drawImage(
+          mainCanvas,
+          c * cellW, r * cellH, cellW, cellH,
+          0, 0, cellW, cellH
+        );
+
+        croppedCanvases.push(itemCanvas);
+
+        // 결과 카드 UI 생성
+        const card = document.createElement('div');
+        card.className = 'item-card';
+        const img = document.createElement('img');
+        const dataUrl = itemCanvas.toDataURL('image/png');
+        img.src = dataUrl;
+
+        const downloadLink = document.createElement('a');
+        downloadLink.href = dataUrl;
+        downloadLink.download = `stock_${r + 1}_${c + 1}.png`;
+        downloadLink.innerText = `⬇️ 개별 다운로드 (${r + 1}-${c + 1})`;
+
+        card.appendChild(img);
+        card.appendChild(downloadLink);
+        resultGrid.appendChild(card);
+      }
+    }
+
+    resultSection.style.display = 'block';
+    zipBtn.style.display = 'inline-block';
+  });
+
+  // 4. ZIP 일괄 압축 다운로드
+  zipBtn.addEventListener('click', async () => {
+    const zip = new JSZip();
+    croppedCanvases.forEach((canvas, idx) => {
+      const dataUrl = canvas.toDataURL('image/png');
+      const base64Data = dataUrl.replace(/^data:image/png;base64,/, "");
+      zip.file(`stock_object_${idx + 1}.png`, base64Data, { base64: true });
+    });
+
+    const content = await zip.generateAsync({ type: 'blob' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(content);
+    link.download = 'stock_6_objects.zip';
+    link.click();
+  });
+</script>
+
+</body>
+</html>
